@@ -1,0 +1,38 @@
+# DEV deployment: app + dedicated PostgreSQL
+# Usage on the server (next to a .env file holding POSTGRES_PASSWORD and IMAGE_TAG):
+#   docker compose -f docker-compose.dev.yml up -d
+name: thymeleaf-postgres
+
+services:
+  db:
+    image: postgres:19-alpine3.24
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: student
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      # PostgreSQL 18+ images keep data under /var/lib/postgresql/<major>/docker
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres -d student" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    image: hendisantika/springboot-thymeleaf-postgres:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_NAME: student
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "${APP_PORT:-8094}:8080"
+
+volumes:
+  db-data:
