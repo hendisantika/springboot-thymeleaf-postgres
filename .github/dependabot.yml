@@ -8,6 +8,14 @@ updates:
       time: '21:00'
       timezone: Asia/Jakarta
     open-pull-requests-limit: 10
+    assignees:
+      - hendisantika
+    # Wait before proposing fresh releases (avoids yanked/broken versions, reduces PR noise)
+    cooldown:
+      default-days: 3
+      semver-major-days: 14
+      semver-minor-days: 7
+      semver-patch-days: 3
     labels:
       - dependencies
       - java
@@ -39,6 +47,10 @@ updates:
       time: '21:00'
       timezone: Asia/Jakarta
     open-pull-requests-limit: 5
+    assignees:
+      - hendisantika
+    cooldown:
+      default-days: 3
     labels:
       - dependencies
       - github-actions
@@ -58,6 +70,10 @@ updates:
       time: '21:00'
       timezone: Asia/Jakarta
     open-pull-requests-limit: 5
+    assignees:
+      - hendisantika
+    cooldown:
+      default-days: 3
     labels:
       - dependencies
       - docker
