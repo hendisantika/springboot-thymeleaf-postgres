@@ -124,12 +124,11 @@ The image `hendisantika/springboot-thymeleaf-postgres` is tagged with the **GitH
 | `DOCKERHUB_USERNAME` | secret   | Docker Hub username                                                     |
 | `DOCKERHUB_TOKEN`    | secret   | Docker Hub access token (Read & Write)                                 |
 | `DEV_SSH_KEY`        | secret   | private SSH key authorized for `DEV_USER` on the DEV server            |
-| `DEV_PASSWORD`       | secret   | optional fallback, only used when `DEV_SSH_KEY` is empty and the server allows password login |
 | `DEV_HOST`           | variable | DEV server address                                                     |
 | `DEV_USER`           | variable | SSH user                                                               |
 | `DEV_PORT`           | variable | SSH port                                                               |
 
-> The current DEV server accepts **public-key authentication only**, so `DEV_SSH_KEY` is required there.
+> The DEV server accepts **public-key authentication only**; password login is not supported.
 
 ### Manual operations
 

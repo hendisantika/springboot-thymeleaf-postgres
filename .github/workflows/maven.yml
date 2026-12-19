@@ -1,7 +1,7 @@
 # Build & test with Maven, then (on master) push the Docker image to Docker Hub and deploy it to the DEV server.
 #
 # Docker Hub / DEV deployment needs:
-#   secrets:   DOCKERHUB_USERNAME, DOCKERHUB_TOKEN, DEV_SSH_KEY or DEV_PASSWORD
+#   secrets:   DOCKERHUB_USERNAME, DOCKERHUB_TOKEN, DEV_SSH_KEY
 #   variables: DEV_HOST, DEV_USER, DEV_PORT
 
 name: Java CI with Maven
@@ -139,7 +139,6 @@ jobs:
       DEV_USER: ${{ vars.DEV_USER }}
       DEV_PORT: ${{ vars.DEV_PORT }}
       DEV_SSH_KEY: ${{ secrets.DEV_SSH_KEY }}
-      SSHPASS: ${{ secrets.DEV_PASSWORD }}
     steps:
       - uses: actions/checkout@v7
 
@@ -147,15 +146,12 @@ jobs:
         run: |
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           ssh-keyscan -p "$DEV_PORT" "$DEV_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          if [ -n "$DEV_SSH_KEY" ]; then
-            printf '%s\n' "$DEV_SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
-            echo "SSH=ssh -i $HOME/.ssh/id_deploy -p $DEV_PORT" >> "$GITHUB_ENV"
-            echo "SCP=scp -i $HOME/.ssh/id_deploy -P $DEV_PORT" >> "$GITHUB_ENV"
-          else
-            sudo apt-get install -y -qq sshpass > /dev/null
-            echo "SSH=sshpass -e ssh -p $DEV_PORT" >> "$GITHUB_ENV"
-            echo "SCP=sshpass -e scp -P $DEV_PORT" >> "$GITHUB_ENV"
+          if [ -z "$DEV_SSH_KEY" ]; then
+            echo "::error::Secret DEV_SSH_KEY is not set" && exit 1
           fi
+          printf '%s\n' "$DEV_SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          echo "SSH=ssh -i $HOME/.ssh/id_deploy -o IdentitiesOnly=yes -p $DEV_PORT" >> "$GITHUB_ENV"
+          echo "SCP=scp -i $HOME/.ssh/id_deploy -o IdentitiesOnly=yes -P $DEV_PORT" >> "$GITHUB_ENV"
 
       - name: Upload compose file
         run: |
