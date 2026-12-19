@@ -16,7 +16,7 @@ Simple Student CRUD web application built with Spring Boot, Thymeleaf, Spring Da
 | Template engine  | Thymeleaf + Bootstrap                   |
 | Persistence      | Spring Data JPA (Hibernate)             |
 | Database         | PostgreSQL                              |
-| Build tool       | Maven (wrapper included)                |
+| Build tool       | Maven 3.9.16 (wrapper included)         |
 | Others           | Lombok, Docker, Kubernetes manifests    |
 
 ## Prerequisites
