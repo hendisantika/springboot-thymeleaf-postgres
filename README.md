@@ -2,7 +2,7 @@
 
 [![Java CI with Maven](https://github.com/hendisantika/springboot-thymeleaf-postgres/actions/workflows/maven.yml/badge.svg)](https://github.com/hendisantika/springboot-thymeleaf-postgres/actions/workflows/maven.yml)
 ![Java](https://img.shields.io/badge/Java-25-orange?logo=openjdk)
-![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.x-brightgreen?logo=springboot)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2.x-brightgreen?logo=springboot)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-blue?logo=postgresql)
 
 Simple Student CRUD web application built with Spring Boot, Thymeleaf, Spring Data JPA and PostgreSQL.
@@ -12,7 +12,7 @@ Simple Student CRUD web application built with Spring Boot, Thymeleaf, Spring Da
 | Component        | Version / Tool                          |
 |------------------|-----------------------------------------|
 | Java             | 25                                      |
-| Spring Boot      | 4.1.x                                   |
+| Spring Boot      | 4.2.x                                   |
 | Template engine  | Thymeleaf + Bootstrap                   |
 | Persistence      | Spring Data JPA (Hibernate)             |
 | Database         | PostgreSQL                              |
@@ -88,7 +88,8 @@ The image is based on `bellsoft/liberica-openjdk-debian:25` and runs with the `k
 
 GitHub Actions ([`.github/workflows/maven.yml`](.github/workflows/maven.yml)) builds and tests the project on JDK 25
 against a PostgreSQL 17 service container for every push and pull request to `master`, then submits the Maven
-dependency graph to GitHub.
+dependency graph to GitHub. Maven downloads are retried with backoff (via `MAVEN_ARGS`) so transient
+Maven Central rate limits (HTTP 429) don't break the build.
 
 ## Dependency Updates
 
@@ -97,6 +98,9 @@ Dependabot ([`.github/dependabot.yml`](.github/dependabot.yml)) keeps these up t
 - **Maven** — daily, grouped into `spring-boot`, `maven-plugins` and `minor-and-patch`
 - **GitHub Actions** — weekly, grouped into a single PR
 - **Docker** base image — weekly (major JDK upgrades are done manually)
+
+A cooldown is applied before new releases are proposed (Maven: 3 days for patch, 7 for minor, 14 for major;
+GitHub Actions and Docker: 3 days), and every Dependabot PR is assigned to the maintainer.
 
 ## Screen shot
 
