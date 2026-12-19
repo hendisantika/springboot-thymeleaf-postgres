@@ -17,6 +17,15 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # Retry with backoff when Maven Central rate-limits (HTTP 429) or is briefly unavailable
+  MAVEN_ARGS: >-
+    -Daether.connector.http.retryHandler.count=5
+    -Daether.connector.http.retryHandler.interval=10000
+    -Daether.connector.http.retryHandler.intervalMax=120000
+    -Daether.connector.http.retryHandler.serviceUnavailable=429,503
+    -Dmaven.wagon.http.retryHandler.count=5
+
 jobs:
   build:
     runs-on: ubuntu-latest
