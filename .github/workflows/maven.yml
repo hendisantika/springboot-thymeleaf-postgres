@@ -1,5 +1,8 @@
-# This workflow will build a Java project with Maven, and cache/restore any dependencies to improve the workflow execution time
-# For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-java-with-maven
+# Build & test with Maven, then (on master) push the Docker image to Docker Hub and deploy it to the DEV server.
+#
+# Docker Hub / DEV deployment needs:
+#   secrets:   DOCKERHUB_USERNAME, DOCKERHUB_TOKEN, DEV_SSH_KEY or DEV_PASSWORD
+#   variables: DEV_HOST, DEV_USER, DEV_PORT
 
 name: Java CI with Maven
 
@@ -12,12 +15,17 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel a running deployment on master; superseded PR builds can be cancelled
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 env:
+  IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/springboot-thymeleaf-postgres
+  IMAGE_TAG: ${{ github.run_number }}
+  APP_DIR: thymeleaf-postgres
+  APP_PORT: 8094
   # Retry with backoff when Maven Central rate-limits (HTTP 429) or is briefly unavailable
   MAVEN_ARGS: >-
     -Daether.connector.http.retryHandler.count=5
@@ -28,6 +36,7 @@ env:
 
 jobs:
   build:
+    name: Build & test
     runs-on: ubuntu-latest
 
     # The Spring context test needs a real PostgreSQL database
@@ -61,6 +70,12 @@ jobs:
           cache: maven
       - name: Build with Maven
         run: mvn -B package --file pom.xml
+      - name: Upload JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-jar
+          path: target/*.jar
+          retention-days: 3
 
   dependency-graph:
     # Uploads the full dependency graph to GitHub to improve the quality of Dependabot alerts
@@ -79,3 +94,97 @@ jobs:
           cache: maven
       - name: Update dependency graph
         uses: advanced-security/maven-dependency-submission-action@v6
+
+  docker:
+    name: Push image to Docker Hub
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download JAR
+        uses: actions/download-artifact@v4
+        with:
+          name: app-jar
+          path: target
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build & push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ env.IMAGE_TAG }}
+            ${{ env.IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to DEV server
+    needs: docker
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-dev
+      cancel-in-progress: false
+    environment:
+      name: dev
+      url: http://${{ vars.DEV_HOST }}:${{ env.APP_PORT }}
+    env:
+      DEV_HOST: ${{ vars.DEV_HOST }}
+      DEV_USER: ${{ vars.DEV_USER }}
+      DEV_PORT: ${{ vars.DEV_PORT }}
+      DEV_SSH_KEY: ${{ secrets.DEV_SSH_KEY }}
+      SSHPASS: ${{ secrets.DEV_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keyscan -p "$DEV_PORT" "$DEV_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          if [ -n "$DEV_SSH_KEY" ]; then
+            printf '%s\n' "$DEV_SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+            echo "SSH=ssh -i $HOME/.ssh/id_deploy -p $DEV_PORT" >> "$GITHUB_ENV"
+            echo "SCP=scp -i $HOME/.ssh/id_deploy -P $DEV_PORT" >> "$GITHUB_ENV"
+          else
+            sudo apt-get install -y -qq sshpass > /dev/null
+            echo "SSH=sshpass -e ssh -p $DEV_PORT" >> "$GITHUB_ENV"
+            echo "SCP=sshpass -e scp -P $DEV_PORT" >> "$GITHUB_ENV"
+          fi
+
+      - name: Upload compose file
+        run: |
+          $SSH "$DEV_USER@$DEV_HOST" "mkdir -p ~/$APP_DIR"
+          $SCP deploy/docker-compose.dev.yml "$DEV_USER@$DEV_HOST:~/$APP_DIR/docker-compose.yml"
+
+      - name: Deploy
+        run: |
+          $SSH "$DEV_USER@$DEV_HOST" bash -s -- "$APP_DIR" "$IMAGE_TAG" "$APP_PORT" <<'EOF'
+          set -euo pipefail
+          cd ~/"$1"
+          touch .env && chmod 600 .env
+          # Generate the DB password once and keep it across deployments
+          grep -q '^POSTGRES_PASSWORD=' .env || echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> .env
+          sed -i '/^IMAGE_TAG=/d; /^APP_PORT=/d' .env
+          echo "IMAGE_TAG=$2" >> .env
+          echo "APP_PORT=$3" >> .env
+          docker compose pull app
+          docker compose up -d --remove-orphans
+          docker image prune -f > /dev/null
+          EOF
+
+      - name: Smoke test
+        run: |
+          for i in $(seq 1 30); do
+            code=$($SSH "$DEV_USER@$DEV_HOST" "curl -s -o /dev/null -w '%{http_code}' http://localhost:$APP_PORT/" || true)
+            echo "attempt $i: HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 5
+          done
+          $SSH "$DEV_USER@$DEV_HOST" "cd ~/$APP_DIR && docker compose ps && docker compose logs --tail=80 app"
+          exit 1
