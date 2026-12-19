@@ -84,12 +84,67 @@ docker build -t springboot-thymeleaf-postgres:latest .
 The image is based on `bellsoft/liberica-openjdk-debian:25` and runs with the `k8s` Spring profile
 (`DB_HOST`, `DB_NAME`, `POSTGRES_USER`, `POSTGRES_PASSWORD` environment variables are required).
 
-## Continuous Integration
+## CI/CD & DEV Deployment
 
-GitHub Actions ([`.github/workflows/maven.yml`](.github/workflows/maven.yml)) builds and tests the project on JDK 25
-against a PostgreSQL 17 service container for every push and pull request to `master`, then submits the Maven
-dependency graph to GitHub. Maven downloads are retried with backoff (via `MAVEN_ARGS`) so transient
-Maven Central rate limits (HTTP 429) don't break the build.
+A single GitHub Actions workflow ([`.github/workflows/maven.yml`](.github/workflows/maven.yml)) runs the whole pipeline:
+
+```
+build (test) ──┬── dependency-graph
+               └── docker (push to Docker Hub) ── deploy (DEV server)
+```
+
+| Job                | Runs on                         | What it does                                                                                     |
+|--------------------|---------------------------------|--------------------------------------------------------------------------------------------------|
+| `build`            | every push & PR to `master`     | `mvn package` on JDK 25 against a PostgreSQL 17 service container, uploads the JAR as an artifact |
+| `dependency-graph` | push                            | submits the Maven dependency graph to GitHub (better Dependabot alerts)                          |
+| `docker`           | push to `master` / manual run   | builds a `linux/amd64` image from the tested JAR and pushes it to Docker Hub                     |
+| `deploy`           | after `docker`                  | copies the compose file to the DEV server, runs `docker compose up -d`, then smoke-tests `/`     |
+
+Maven downloads are retried with backoff (via `MAVEN_ARGS`) so transient Maven Central rate limits (HTTP 429)
+don't break the build. Deployments never cancel each other (`deploy-dev` concurrency group).
+
+### Image tags
+
+The image `hendisantika/springboot-thymeleaf-postgres` is tagged with the **GitHub Actions run number**
+(`github.run_number`, e.g. `:69`) and `:latest`. To roll back, redeploy an older run number (see below).
+
+### DEV environment
+
+- App: `http://<DEV_HOST>:8094`
+- Stack: [`deploy/docker-compose.dev.yml`](deploy/docker-compose.dev.yml), with the app plus a dedicated
+  `postgres:19-alpine3.24` database (not exposed outside the Docker network; data kept in the `db-data` volume)
+- Location on the server: `~/thymeleaf-postgres` (`docker-compose.yml` + `.env`)
+- `.env` is managed by the pipeline: `POSTGRES_PASSWORD` is generated randomly on the first deploy and kept
+  afterwards; `IMAGE_TAG` and `APP_PORT` are rewritten on every deploy. It is never committed.
+
+### Required settings (Settings → Secrets and variables → Actions)
+
+| Name                 | Type     | Value                                                                  |
+|----------------------|----------|------------------------------------------------------------------------|
+| `DOCKERHUB_USERNAME` | secret   | Docker Hub username                                                     |
+| `DOCKERHUB_TOKEN`    | secret   | Docker Hub access token (Read & Write)                                 |
+| `DEV_SSH_KEY`        | secret   | private SSH key authorized for `DEV_USER` on the DEV server            |
+| `DEV_PASSWORD`       | secret   | optional fallback, only used when `DEV_SSH_KEY` is empty and the server allows password login |
+| `DEV_HOST`           | variable | DEV server address                                                     |
+| `DEV_USER`           | variable | SSH user                                                               |
+| `DEV_PORT`           | variable | SSH port                                                               |
+
+> The current DEV server accepts **public-key authentication only**, so `DEV_SSH_KEY` is required there.
+
+### Manual operations
+
+```shell
+# Re-run the pipeline (build → push → deploy) without a new commit
+gh workflow run maven.yml --ref master
+
+# On the DEV server
+cd ~/thymeleaf-postgres
+docker compose ps
+docker compose logs -f app
+
+# Roll back to an older image (run number)
+sed -i 's/^IMAGE_TAG=.*/IMAGE_TAG=68/' .env && docker compose up -d
+```
 
 ## Dependency Updates
 
